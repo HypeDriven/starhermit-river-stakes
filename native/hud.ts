@@ -252,6 +252,12 @@ function rightRail(w: number): void {
   const snap = h.snap;
   para(T("Table status"), w, "h2", "rail-status-h");
   para(`${T("Hand {n}", { n: snap.handNumber || 0 })} · ${T("Street: {phase}", { phase: phaseName(snap.phase) })}`, w, "status-v", "hud-hand");
+  const lv = snap.config.blindLevels;
+  if (lv && snap.config.levelHands) {
+    status("hud-blinds", T("Blinds"), `${chips(snap.config.smallBlind)}/${chips(snap.config.bigBlind)}`, w);
+    const next = (Math.floor(Math.max(0, (snap.handNumber || 1) - 1) / snap.config.levelHands) + 1) * snap.config.levelHands;
+    if (Math.floor(next / snap.config.levelHands) < lv.length) status("hud-level", T("Blinds rise after hand"), String(next), w);
+  }
   status("hud-pot", T("Pot"), chips(potTotal()), w);
   status("hud-bet", T("Current bet"), chips(snap.currentBet || 0), w);
   status("hud-call", T("To call"), chips(snap.toCall || 0), w);
@@ -323,6 +329,13 @@ function drawerButton(id: string, text: string, side: "left" | "right", style: s
 // ------------------------------------------------------------------ the table zone: seats, pot, community
 /** css .seat-pos-N: the viewer at the bottom, the next seat on the viewer's left (clockwise). */
 function seatPos(pos: number, count: number, L: Layout): [number, number] {
+  if (count >= 7) {
+    // 7–9 seats: an even ring, the viewer first, the next seat on the viewer's left
+    const t = (pos / count) * Math.PI * 2;
+    if (L.kind === "land") { const a = 0.575 + t; return [50 + 34 * Math.cos(a), 49 + 32 * Math.sin(a)]; }
+    const a = Math.PI / 2 + t;
+    return [50 + 40 * Math.cos(a), 49 + 39 * Math.sin(a)];
+  }
   if (L.kind === "land") {
     const P: Record<number, [number, number]> = { 0: [84, 70], 1: [16, 70], 2: [16, 28], 3: [38, 14], 4: [62, 14], 5: [84, 28] };
     if (count === 2 && pos === 1) return [16, 50];
@@ -373,6 +386,8 @@ function seatPanel(p: Player, cx: number, cy: number, L: Layout): void {
   if (p.status === "folded") badges.push(["seat-badge", "seat-badge-text", `✕ ${T("Folded")}`]);
   if (p.status === "allin") badges.push(["seat-allin", "seat-allin-text", `▲ ${T("All in")}`]);
   if (p.status === "out") badges.push(["seat-badge", "seat-badge-text", `— ${T("Out")}`]);
+  const bounty = snap.bounties?.[p.id];
+  if (bounty && p.status !== "out") badges.push(["seat-badge", "seat-badge-text", `★ ${chips(bounty)}`]);
   const acting = snap.currentActor === p.seat && !snap.terminal;
   const cls = acting ? "seat-acting" : isYou ? "seat-you" : "seat";
   const showCards = !!p.cards || (p.status !== "out" && p.status !== "folded");
@@ -380,7 +395,7 @@ function seatPanel(p: Player, cx: number, cy: number, L: Layout): void {
   const lastText = p.lastAction && !compact ? T("{name}: {action}", { name, action: actionName(p.lastAction) }) : "";
   const nameW = textWidth(name, "seat-name") + badges.reduce((s, b) => s + textWidth(b[2], b[1]) + 18, 0) + badges.length * 6;
   const minW = L.kind === "phone" ? 83 : L.kind === "land" ? 88 : 112, maxW = L.kind === "land" ? 136 : L.kind === "phone" ? 150 : 176;
-  const innerW = Math.min(maxW - 22, Math.max(minW - 22, nameW, 2 * cs.w + 3, lastText ? Math.min(maxW - 22, textWidth(lastText, "seat-last")) : 0));
+  const innerW = Math.min(maxW - 22, Math.max(minW - 22, nameW, (snap.config.variant === "omaha" ? 4 : 2) * cs.w + 3 * (snap.config.variant === "omaha" ? 3 : 1), lastText ? Math.min(maxW - 22, textWidth(lastText, "seat-last")) : 0));
   const w = innerW + (compact ? 16 : 22);
   const prev = lastSize.get(`seat-${p.id}`);
   const hh = prev ? prev.height / L.sc : 100;
@@ -394,7 +409,7 @@ function seatPanel(p: Player, cx: number, cy: number, L: Layout): void {
       ui.style(__l10nStyle("seat-chips")).id(`seat-${p.id}-chips`).label(chips(p.chips));
       ui.row(`seat-${p.id}-cards`, () => {
         if (p.cards) p.cards.forEach((c, i) => card(`seat-${p.id}-c${i}`, c, { small: true, phone: L.kind === "phone" }));
-        else if (showCards) for (let i = 0; i < 2; i++) card(`seat-${p.id}-c${i}`, null, { small: true, phone: L.kind === "phone", label: T("Face-down cards") });
+        else if (showCards) for (let i = 0; i < (snap.config.variant === "omaha" ? 4 : 2); i++) card(`seat-${p.id}-c${i}`, null, { small: true, phone: L.kind === "phone", label: T("Face-down cards") });
       }, { spacing: 3.2, height: cs.h + 2, align: "center", justify: "center", width: innerW });
       if (lastText) para(lastText, innerW, "seat-last", `seat-${p.id}-last`);
     }, { width: w, spacing: 2.4, align: "center", padding: compact ? { top: 3, bottom: 3, start: 8, end: 8 } : { top: 6, bottom: 6, start: 11, end: 11 } });
@@ -434,11 +449,11 @@ function tray(L: Layout, pad: number, h: number): void {
   const w = L.lw - 2 * pad;
   const inner = w - 2 * 14;
   const amountAction = hud.legal.find((a) => a.type === "raise") || hud.legal.find((a) => a.type === "bet");
+  const min = amountAction?.amount ?? hud.snap.config.bigBlind;
+  const range = { min, max: amountAction?.maxAmount ?? min };
+  const adjustable = range.max > range.min;
   if (amountAction) {
-    // fixed limit: the legal amount is the only one (the stepper shows it, disabled)
-    const min = amountAction.amount ?? hud.snap.config.bigBlind;
-    const max = Math.max(min, ...hud.legal.filter((a) => a.type === amountAction.type).map((a) => a.amount || min));
-    if (app.raiseAmount == null || app.raiseAmount < min || app.raiseAmount > max) app.raiseAmount = min;
+    if (app.raiseAmount == null || app.raiseAmount < range.min || app.raiseAmount > range.max) app.raiseAmount = range.min;
   }
   const acts = trayButtons();
   TRAY_IDS.length = 0;
@@ -454,9 +469,11 @@ function tray(L: Layout, pad: number, h: number): void {
         }, { width: inner, spacing: 8, align: "center" });
       }
       const assists: Btn[] = [{ id: "btn-undo", text: T("Undo"), style: "btn-ghost", act: undo, disabled: !hud.canUndo }];
-      const stepper = !!amountAction && hud.isYourTurn;
-      const sliderW = Math.max(56, Math.min(140, inner - (textWidth(T("Raise amount"), "raise-label") + 44 + 44 + 50 + 5 * GAP + 13)));
-      const stepW = stepper ? stepperWidth(sliderW) : 0;
+      const stepper = !!amountAction && hud.isYourTurn && (adjustable || L.kind !== "land"); // landscape phones have no height for a fixed-limit bet's disabled stepper
+      const labelW = adjustable ? 0 : textWidth(T("Raise amount"), "raise-label");
+      const controlsW = labelW + 44 + 44 + 50 + (adjustable ? 4 : 5) * GAP + 13;
+      const sliderW = Math.max(56, Math.min(140, inner - controlsW));
+      const stepW = stepper ? controlsW + sliderW : 0;
       const assistW = buttonWidth(T("Undo"), "btn-ghost") + buttonWidth(T("Hint"), "btn-ghost") + GAP;
       const actsW = acts.reduce((s, b) => s + buttonWidth(b.text, b.style!), 0) + GAP * Math.max(0, acts.length - 1);
       const waitText = acts.length ? "" : bannerText();
@@ -465,12 +482,12 @@ function tray(L: Layout, pad: number, h: number): void {
       const order = (parts: (() => void)[]): void => { for (const p of platform.options.leftHanded ? parts.reverse() : parts) p(); };
       if (oneRow) {
         ui.row("tray-row", () => order([
-          () => { if (stepper) stepperRow(sliderW, true); },
+          () => { if (stepper) stepperRow(sliderW, true, range); },
           () => { if (acts.length) ui.row("tray-acts", () => acts.forEach((b) => button(b)), { spacing: GAP, align: "center" }); else if (waitText) para(waitText, waitW + 2, "dim", "tray-wait"); },
           () => assistRow(assists),
         ]), { width: inner, spacing: GAP, justify: "center", align: "center" });
       } else {
-        if (stepper) ui.row("stepper-wrap", () => stepperRow(sliderW, false), { width: inner, justify: "center" });
+        if (stepper) ui.row("stepper-wrap", () => stepperRow(sliderW, false, range), { width: inner, justify: "center" });
         const fitsRow = !phone && actsW + waitW + assistW + 2 * GAP <= inner;
         if (fitsRow) {
           ui.row("tray-row", () => order([
@@ -509,22 +526,27 @@ function hintButton(): void {
     if (r.pressed !== app.hintVisible) later(() => { if (r.pressed) { app.hintVisible = false; toggleHint(); } else app.hintVisible = false; });
   } else if (r.activated && fresh()) later(() => { audio.play("click"); toggleHint(); });
 }
-function stepperWidth(sliderW: number): number { return textWidth(T("Raise amount"), "raise-label") + 44 + sliderW + 44 + 50 + 5 * GAP + 13; }
-function stepperRow(sliderW: number, sep: boolean): void {
-  const amount = chips(app.raiseAmount ?? 0);
+function stepperRow(sliderW: number, sep: boolean, { min, max }: { min: number; max: number }): void {
+  const value = app.raiseAmount ?? min;
+  const adjustable = max > min;
   ui.row("raise-stepper", () => {
-    ui.style(__l10nStyle("raise-label")).label(T("Raise amount"));
-    button({ id: "btn-step-minus", text: "−", name: T("Lower the bet"), style: "btn-step", act: () => undefined, disabled: true });
-    ui.widget(T("Raise amount"), {
-      role: "slider", disabled: true, value: app.raiseAmount ?? 0, min: app.raiseAmount ?? 0, max: app.raiseAmount ?? 0, size: { width: sliderW, height: 44 },
-      draw: (r, st) => {
-        const s = st.scale, cy = r.y + r.height / 2;
-        draw.roundRect(r.x, cy - 3 * s, r.width, 6 * s, 3 * s, lightTheme() ? "#00000033" : "#ffffff33");
-        draw.circle(r.x + 8 * s, cy, 8 * s, token("ink-dim"));
-      },
-    });
-    button({ id: "btn-step-plus", text: "+", name: T("Raise the bet"), style: "btn-step", act: () => undefined, disabled: true });
-    ui.row("raise-value-box", () => ui.style(__l10nStyle("raise-value")).id("raise-value").label(amount), { width: 50, justify: "end" });
+    if (!adjustable) ui.style(__l10nStyle("raise-label")).label(T("Raise amount"));
+    button({ id: "btn-step-minus", text: "−", name: T("Lower the bet"), style: "btn-step", act: () => { app.raiseAmount = Math.max(min, value - 1); }, disabled: value <= min });
+    if (adjustable) {
+      const next = ui.id("raise-slider").slider(T("Raise amount"), value, { min, max, step: 1, width: sliderW });
+      if (next !== value) app.raiseAmount = next;
+    } else {
+      ui.widget(T("Raise amount"), {
+        role: "slider", disabled: true, value, min, max, size: { width: sliderW, height: 44 },
+        draw: (r, st) => {
+          const s = st.scale, cy = r.y + r.height / 2;
+          draw.roundRect(r.x, cy - 3 * s, r.width, 6 * s, 3 * s, lightTheme() ? "#00000033" : "#ffffff33");
+          draw.circle(r.x + 8 * s, cy, 8 * s, token("ink-dim"));
+        },
+      });
+    }
+    button({ id: "btn-step-plus", text: "+", name: T("Raise the bet"), style: "btn-step", act: () => { app.raiseAmount = Math.min(max, value + 1); }, disabled: value >= max });
+    ui.row("raise-value-box", () => ui.style(__l10nStyle("raise-value")).id("raise-value").label(chips(value)), { width: 50, justify: "end" });
     if (sep) ui.style(__l10nStyle("tray-sep")).widget("", { role: "none", size: { width: 1, height: 44 } });
   }, { spacing: GAP, align: "center" });
 }

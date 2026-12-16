@@ -1,0 +1,26 @@
+# A nine-seat Practice table on a desktop: eight AI seats ring the table; play a few turns by keys.
+# viewport 1600x900@1
+until 600 =Daily challenge
+frames 60
+click =Play
+until 300 Choose your table
+frames 10
+click Play Practice
+until 300 Take your seat
+frames 10
+click =4 seats
+frames 10
+click =9 seats
+frames 10
+click =Take your seat
+until 600 Table status
+until 900 =Fold
+frames 60
+save nine-table
+key KeyS 1
+frames 20
+key KeyC 1
+frames 20
+key KeyS 1
+frames 20
+save nine-after

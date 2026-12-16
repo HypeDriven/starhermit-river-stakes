@@ -23,18 +23,20 @@ export interface Standing { id: string; name: string; chips: number; place: numb
 export interface TerminalInfo { reason: string; championId: string | null; standings: Standing[] }
 export interface PlayerStats { handsWon: number; showdownsWon: number; potsWon: number; folds: number; betsRaises: number; bestHand: string | null }
 export interface Snapshot {
-  tick: number; handNumber: number; phase: Phase; config: { smallBlind: number; bigBlind: number; maxHands: number | null };
+  tick: number; handNumber: number; phase: Phase; config: { smallBlind: number; bigBlind: number; maxHands: number | null; blindLevels?: number[][]; levelHands?: number; bounty?: number; variant?: "omaha"; betting?: "no-limit" | "pot-limit"; winTheButton?: boolean; bombPot?: boolean; pushFold?: boolean };
+  bounties?: Record<string, number>; level?: number;
   players: Player[]; dealer: number; currentActor: number | null; toCall: number; currentBet: number;
   community: number[]; pots: { amount: number; eligible?: string[] }[]; terminal: TerminalInfo | null;
   stats: Record<string, PlayerStats>; log: string[];
 }
-export interface Legal { type: ActionType; amount?: number }
+export interface Legal { type: ActionType; amount?: number; maxAmount?: number }
 export interface GameEvent {
   type: string; playerId?: string; action?: string; amount?: number; kind?: string; handNumber?: number; dealer?: number; dealerId?: string;
+  from?: string; level?: number; smallBlind?: number; bigBlind?: number;
   phase?: string; cards?: number[]; hands?: { playerId: string; name?: string; evalResult?: { name: string } }[];
   pots?: { amount: number; winners: string[]; handName?: string }[]; terminal?: TerminalInfo;
 }
-export interface Config { seed: number; smallBlind: number; bigBlind: number; maxHands: number | null; players: { id: string; name: string; chips: number; ai: string | null }[] }
+export interface Config { seed: number; smallBlind: number; bigBlind: number; maxHands: number | null; betting?: "no-limit" | "pot-limit"; winTheButton?: boolean; bombPot?: boolean; pushFold?: boolean; blindLevels?: number[][]; levelHands?: number; bounty?: number; variant?: "omaha"; players: { id: string; name: string; chips: number; ai: string | null }[] }
 export interface Summary {
   stats: Record<string, PlayerStats>; handsPlayed: number; invalidActions: number; elapsedMs: number; terminal: TerminalInfo | null;
   goalsContext: { standings: Standing[]; finalChips: Record<string, number>; places: Record<string, number> };

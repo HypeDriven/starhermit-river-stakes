@@ -1,0 +1,54 @@
+# Two-seat no-limit Practice. Adjust, commit and undo a one-chip raise by touch.
+# viewport 390x844@3
+until 600 =Daily challenge
+frames 30
+touch =Play
+until 300 Choose your table
+frames 12
+save no-limit-modes
+touch =Play Practice
+until 300 Take your seat
+frames 12
+touch =Fixed-limit Texas Hold’em
+frames 12
+touch =No-limit Texas Hold’em
+frames 12
+touch =4 seats
+frames 12
+touch =Heads-up (2 seats)
+frames 12
+save no-limit-setup
+touch =Take your seat
+until 600 =Raise to 20
+frames 12
+save no-limit-default
+touch =Raise the bet
+until 120 =Raise to 21
+frames 12
+save no-limit-increased
+touch =Lower the bet
+until 120 =Raise to 20
+frames 12
+touch =Raise the bet
+until 120 =Raise to 21
+frames 8
+touch =Raise to 21
+frames 10
+touch =Table info
+until 120 You — raise to 21
+frames 12
+save no-limit-raised
+touch =Table info
+frames 12
+touch =Undo
+until 120 =Raise to 20
+frames 12
+save no-limit-undone
+swipe 102 650 232 650 18
+until 120 =Raise to 500
+frames 12
+save no-limit-stack-limit
+swipe 232 650 100 650 18
+until 120 =Raise to 20
+frames 12
+save no-limit-minimum-restored

@@ -26,9 +26,11 @@ function makeConfig(seed) {
  * inside dispatch(); autoAdvance is off so the scripted human sends 'advance'
  * commands itself (no timers anywhere in this path).
  */
-function playout(seed, policyRng) {
+function playout(seed, policyRng, betting) {
   const rng = policyRng || new Rng(seed, 'test-policy');
-  const session = new Session({ config: makeConfig(seed), mode: 'practice', aiDelay: 0, autoAdvance: false, allowUndo: true });
+  const config = makeConfig(seed);
+  if (betting) config.betting = betting;
+  const session = new Session({ config, mode: 'practice', aiDelay: 0, autoAdvance: false, allowUndo: true });
   session.start();
   let guard = 0;
   while (!session.state.terminal) {
@@ -36,8 +38,10 @@ function playout(seed, policyRng) {
     const legal = session.legal();
     assert.ok(legal.length > 0, `seed ${seed}: no human legal actions and no pending AI (aiDelay:0) — stalled at tick ${session.state.tick}`);
     const a = legal[rng.int(legal.length)];
-    const res = session.dispatch(a.type, a.amount);
+    const amount = a.maxAmount === undefined ? a.amount : a.amount + rng.int(a.maxAmount - a.amount + 1);
+    const res = session.dispatch(a.type, amount);
     assert.ok(res.ok, `seed ${seed}: legal action ${a.type} rejected: ${res.error && res.error.code}`);
+    if (betting) assert.equal(session.state.players.reduce((sum, p) => sum + p.chips + p.totalBet, 0), 2400);
   }
   return session;
 }
@@ -54,6 +58,15 @@ test('10 seeded playouts export replays that verify ok with matching finalHash',
     assert.ok(v.ok, `seed ${seed}: verifyReplay failed: ${v.error && v.error.code} ${v.error && v.error.message}`);
     assert.equal(v.finalHash, session.hash(), `seed ${seed}: finalHash != live state hash`);
     assert.equal(v.finalHash, envelope.hashes[envelope.hashes.length - 1]);
+  }
+});
+
+test('no-limit AI and custom human wagers export replayable matches', () => {
+  for (const seed of SEEDS) {
+    const session = playout(seed, undefined, 'no-limit');
+    const envelope = session.exportReplay();
+    assert.equal(envelope.config.betting, 'no-limit');
+    assert.equal(Session.verifyReplay(envelope).finalHash, session.hash());
   }
 });
 

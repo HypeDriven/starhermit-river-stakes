@@ -173,3 +173,20 @@ test('evaluate rejects bad input', () => {
   assert.throws(() => evaluate(cs('Ah Ah Qh Jh Th'))); // duplicate
   assert.throws(() => evaluate([0, 1, 2, 3, 99])); // out of range
 });
+
+import { evaluateOmaha } from '../js/rules/evaluator.js';
+const C = (s) => { const R = '23456789TJQKA', S = 'shdc'; return S.indexOf(s[1]) * 13 + R.indexOf(s[0]); };
+
+test('Omaha uses exactly two hole cards and three community cards', () => {
+  // four hearts on the board but only one in hand: no flush
+  const noFlush = evaluateOmaha(['Ah', '2c', '3d', '4s'].map(C), ['Kh', 'Qh', '9h', '8h', '2d'].map(C));
+  assert.notEqual(noFlush.name, 'Flush');
+  // two hearts in hand plus three on the board: a flush
+  const flush = evaluateOmaha(['Ah', '2h', '3d', '4s'].map(C), ['Kh', 'Qh', '9h', '8c', '2d'].map(C));
+  assert.equal(flush.name, 'Flush');
+  // a board straight cannot be played without two hole cards that fit it
+  const board = ['5c', '6d', '7h', '8s', '9c'].map(C);
+  assert.notEqual(evaluateOmaha(['Ad', 'Ah', 'Kd', 'Kh'].map(C), board).name, 'Straight');
+  assert.equal(evaluateOmaha(['Td', 'Jh', 'Kd', 'Kh'].map(C), board).name, 'Straight');
+  assert.throws(() => evaluateOmaha(['Ad', 'Ah'].map(C), board));
+});

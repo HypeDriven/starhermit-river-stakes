@@ -1,3 +1,4 @@
+import { eventState, tournamentById } from "../js/tournaments.js";
 import { showCursor } from "./cursor.ts";
 import { withLanguageRender as __l10nRender } from "./l10n/menu.ts";
 // River Stakes on the StarHermit engine: the entry module (starhermit.txt
@@ -43,10 +44,10 @@ const DIFFICULTY_MIX: Record<string, string[]> = {
   easy: ["easy", "easy", "easy"], normal: ["easy", "normal", "normal"], hard: ["normal", "hard", "hard"],
 };
 
-export type Screen = "title" | "modes" | "setup" | "daily" | "journey" | "challenges" | "achievements" | "profile" | "help" | "settings" | "game" | "results";
+export type Screen = "title" | "modes" | "setup" | "daily" | "journey" | "challenges" | "achievements" | "profile" | "help" | "settings" | "game" | "results" | "tournaments";
 export type Modal = "pause" | "settings" | "help" | "confirm-leave";
 export type Mode = "learn" | "journey" | "daily" | "practice" | "challenge";
-export interface SetupOpts { mode: Mode; difficulty: string; players: number; hints: boolean; undo: boolean }
+export interface SetupOpts { mode: Mode; difficulty: string; players: number; hints: boolean; undo: boolean; noLimit?: boolean; potLimit?: boolean; winButton?: boolean; bombPot?: boolean; pushFold?: boolean; sitGo?: boolean; bounty?: boolean; seed?: number; levelHands?: number; tournament?: string; omaha?: boolean }
 export interface Game {
   mode: Mode; config: Config; session: Session; goals: Goal[]; par: number | null; constraint: Constraint | null;
   objective: () => string; hintsEnabled: boolean; allowUndo: boolean; theme: Theme;
@@ -75,6 +76,8 @@ export const app = {
   hintVisible: false,
   movesUsed: 0,
   raiseAmount: null as number | null,
+  chartSeat: 0,
+  setupMore: false,
   feed: [] as (() => string)[],
   toast: null as { text: () => string; until: number } | null,
   results: null as Results | null,
@@ -185,28 +188,40 @@ function lessonIndex(lesson: number | undefined): number {
 }
 function clone<T>(x: T): T { return JSON.parse(JSON.stringify(x)) as T; }
 let practiceSeq = 0;
+/** Sit & go blind levels (small, big), each held for five hands, on 500-chip stacks. */
+const SITGO_LEVELS: number[][] = [[5, 10], [10, 20], [15, 30], [25, 50], [40, 80], [60, 120], [100, 200], [150, 300], [250, 500], [400, 800], [600, 1200]];
 function practiceConfig(o: Partial<SetupOpts>): Config {
   // main.js seeded practice tables from the wall clock and Math.random; here from the clock and a counter
-  const seed = (RngMod.seedFromString(String(Math.round(platform.nowMs())) + ":" + practiceSeq++) ^ Math.imul(practiceSeq, 0x9e3779b1)) >>> 0;
+  const seed = o.seed !== undefined ? o.seed >>> 0 : (RngMod.seedFromString(String(Math.round(platform.nowMs())) + ":" + practiceSeq++) ^ Math.imul(practiceSeq, 0x9e3779b1)) >>> 0;
   const rng = new RngMod.Rng(seed, "practice-setup");
   const bb = 10;
-  const count = Math.min(6, Math.max(2, o.players || 4));
+  const count = Math.min(9, Math.max(2, o.players || 4));
   const mix = DIFFICULTY_MIX[o.difficulty ?? "normal"] || DIFFICULTY_MIX.normal!;
   const pool = rng.shuffle([...OPPONENT_POOL]);
-  const players: Config["players"] = [{ id: HUMAN_ID, name: profileName(), chips: bb * 50, ai: null }];
+  const players: Config["players"] = [{ id: HUMAN_ID, name: profileName(), chips: bb * (o.pushFold ? 10 : 50), ai: null }];
   for (let i = 0; i < count - 1; i++) {
     const [name] = pool[i % pool.length]!;
-    players.push({ id: "ai" + i, name, chips: bb * 50, ai: mix[i % mix.length]! });
+    players.push({ id: "ai" + i, name, chips: bb * (o.pushFold ? 10 : 50), ai: mix[i % mix.length]! });
   }
-  return { seed, smallBlind: bb / 2, bigBlind: bb, players, maxHands: 24 };
+  return { seed, smallBlind: o.sitGo ? SITGO_LEVELS[0]![0]! : bb / 2, bigBlind: o.sitGo ? SITGO_LEVELS[0]![1]! : bb, players, maxHands: o.sitGo ? null : 24, ...(o.sitGo ? { blindLevels: SITGO_LEVELS, levelHands: o.levelHands ?? 5 } : {}), ...(o.omaha ? { betting: "pot-limit", variant: "omaha" } : o.potLimit ? { betting: "pot-limit" } : o.noLimit ? { betting: "no-limit" } : {}), ...(o.winButton ? { winTheButton: true } : {}), ...(o.bombPot ? { bombPot: true } : {}), ...(o.pushFold ? { pushFold: true } : {}), ...(o.bounty ? { bounty: bb * 10 } : {}) };
+}
+export const TOURNEY_NAMES: Record<string, string> = { turbo: N("Hot turbo"), knockout: N("Knockout hour"), major: N("Daily major") };
+/** Joins the running (or just-started) event of a recurring tournament; the deal is the same for everyone who joins. */
+export function startTournament(id: string): void {
+  const ev = tournamentById(id);
+  if (!ev) return;
+  const st = eventState(ev, platform.nowMs());
+  if (!st.open) { show("tournaments"); return; }
+  startPractice({ players: ev.seats, sitGo: true, bounty: ev.bounty, levelHands: ev.levelHands, seed: st.seed, tournament: ev.id, hints: false, undo: false, difficulty: "normal" });
 }
 /** A test hook: the next Practice table's seed (play scripts that need a known deal). */
 export function startPractice(o: Partial<SetupOpts>): void {
   const config = practiceConfig(o);
   startLocal({
     mode: "practice", config, goals: [{ type: "winMatch" }], par: config.maxHands, constraint: null,
-    objective: () => T("Win the table — practice match, unranked."), hintsEnabled: o.hints !== false, allowUndo: !!o.undo,
-    theme: currentTheme(), options: { mode: "practice", difficulty: o.difficulty ?? "normal", players: o.players ?? 4, hints: o.hints !== false, undo: !!o.undo }, stepIndex: 0,
+    objective: () => [o.tournament ? T(TOURNEY_NAMES[o.tournament] ?? "Sit & go") : "", o.omaha ? T("Pot-limit Omaha") : o.potLimit ? T("Pot-limit Texas Hold’em") : o.noLimit ? T("No-limit Texas Hold’em") : "", o.winButton ? T("Win the Button") : "", o.bombPot ? T("Bomb pots") : "", o.pushFold ? T("Push or fold") : "", o.sitGo && !o.tournament ? T("Sit & go") : "", o.bounty ? T("Knockout bounties") : "", T("Win the table — practice match, unranked.")].filter(Boolean).join(" · "),
+    hintsEnabled: o.hints !== false, allowUndo: !!o.undo,
+    theme: currentTheme(), options: { mode: "practice", difficulty: o.difficulty ?? "normal", players: o.players ?? 4, hints: o.hints !== false, undo: !!o.undo, noLimit: !!o.noLimit, potLimit: !!o.potLimit, winButton: !!o.winButton, bombPot: !!o.bombPot, pushFold: !!o.pushFold, sitGo: !!o.sitGo, bounty: !!o.bounty, levelHands: o.levelHands, tournament: o.tournament, omaha: !!o.omaha }, stepIndex: 0,
   });
 }
 export function startLearn(idx: number): void {
@@ -301,6 +316,7 @@ function onSnapshot(snap: Snapshot, view: { legal: Legal[]; isYourTurn: boolean;
   const c = g.constraint;
   if (c && (c.type === "noFoldPreflop" || c.noFoldPreflop) && snap.phase === "preflop") legal = legal.filter((a) => a.type !== "fold");
   const prevTurn = app.hud?.isYourTurn;
+  if (snap.config.betting && app.hud?.snap.tick !== snap.tick) app.raiseAmount = null;
   app.hud = { snap, legal, isYourTurn: view.isYourTurn, canUndo: view.canUndo };
   const you = snap.players.find((p) => p.id === HUMAN_ID);
   if (you) table3d.showSnapshot(snap, you.seat);
@@ -350,12 +366,13 @@ export function cardsText(cards: number[] | undefined): string {
   return (cards || []).map((c) => { const { rank, suit } = cardParts(c); return rank + SUIT_SYMBOLS[suit]; }).join(" ");
 }
 const EVENTS: Record<string, string> = {
-  handStart: N("Hand {n} begins — {dealer} has the button."), postSb: N("{name} posts the small blind, {amount}."), postBb: N("{name} posts the big blind, {amount}."),
-  deal: N("Cards are dealt."), fold: N("{name} folds."), check: N("{name} checks."), call: N("{name} calls {amount}."), bet: N("{name} bets {amount}."),
-  raise: N("{name} raises to {amount}."), allin: N("{name} is all in for {amount}."), advance: N("{name} moves the hand along."),
+  handStart: N("Hand {n} begins — {dealer} has the button."), postSb: N("{name} — small blind {amount}"), postBb: N("{name} — big blind {amount}"), postAnte: N("{name} — ante {amount}"),
+  deal: N("Cards are dealt."), fold: N("{name} — fold"), check: N("{name} — check"), call: N("{name} — call {amount}"), bet: N("{name} — bet {amount}"),
+  raise: N("{name} — raise to {amount}"), allin: N("{name} — all in for {amount}"), advance: N("{name} moves the hand along."),
   streetFlop: N("Flop: {cards}"), streetTurn: N("Turn: {cards}"), streetRiver: N("River: {cards}"), street: N("{phase}: {cards}"),
   showdown: N("{name} shows {hand}."), award: N("{name} wins {amount} with {hand}."), awardSplit: N("{name} collects {amount}."),
-  eliminated: N("{name} is eliminated."), handEnd: N("Hand {n} is complete."), terminal: N("{name} wins the table!"), youWin: N("You win {amount} with {hand}."),
+  level: N("Blinds rise to {sb}/{bb}."), bounty: N("{name} collects a {amount} bounty for knocking out {from}."),
+  eliminated: N("{name} is eliminated."), handEnd: N("Hand {n} is complete."), terminal: N("Table winner: {name}"), youWinNoHand: N("You win {amount}."), winsNoHand: N("{name} wins {amount}."), youWin: N("You win {amount} with {hand}."),
 };
 const names = new Map<string, string>();
 function showEvents(events: GameEvent[]): void {
@@ -377,7 +394,7 @@ function showEvents(events: GameEvent[]): void {
         text = line("handStart", { n: ev.handNumber ?? 0, dealer: name(dealer) });
         break;
       }
-      case "post": text = line(ev.kind === "sb" ? "postSb" : "postBb", { name: name(ev.playerId), amount: chips(ev.amount ?? 0) }); break;
+      case "post": text = line(ev.kind === "sb" ? "postSb" : ev.kind === "ante" ? "postAnte" : "postBb", { name: name(ev.playerId), amount: chips(ev.amount ?? 0) }); break;
       case "deal": text = line("deal"); break;
       case "action": text = line(EVENTS[ev.action ?? ""] ? ev.action! : "advance", { name: name(ev.playerId), amount: chips(ev.amount || 0) }); break;
       case "street": {
@@ -396,7 +413,7 @@ function showEvents(events: GameEvent[]): void {
       case "award": {
         const parts: (() => string)[] = [];
         for (const pot of ev.pots || []) for (const w of pot.winners || []) {
-          const key = w === HUMAN_ID ? "youWin" : pot.winners.length > 1 ? "awardSplit" : "award";
+          const key = pot.winners.length > 1 && w !== HUMAN_ID ? "awardSplit" : !pot.handName ? (w === HUMAN_ID ? "youWinNoHand" : "winsNoHand") : w === HUMAN_ID ? "youWin" : "award";
           parts.push(line(key, { name: name(w), amount: chips(pot.amount / (pot.winners.length || 1)), hand: hand(pot.handName) }));
         }
         text = parts.length ? () => parts.map((f) => f()).join(" ") : null;
@@ -404,6 +421,8 @@ function showEvents(events: GameEvent[]): void {
         assertive = (ev.pots || []).some((p) => (p.winners || []).includes(HUMAN_ID));
         break;
       }
+      case "level": text = line("level", { sb: chips(ev.smallBlind ?? 0), bb: chips(ev.bigBlind ?? 0) }); isToast = true; break;
+      case "bounty": text = line("bounty", { name: name(ev.playerId), amount: chips(ev.amount ?? 0), from: name(ev.from) }); isToast = true; break;
       case "eliminated": text = line("eliminated", { name: name(ev.playerId) }); isToast = true; break;
       case "handEnd": text = line("handEnd", { n: ev.handNumber ?? 0 }); break;
       case "terminal": text = line("terminal", { name: name(ev.terminal?.championId ?? undefined) }); isToast = true; assertive = true; break;
@@ -479,6 +498,7 @@ export function act(type: string, amount?: number): void {
     }
   }
   if (g.mode === "learn") learnOnAction(type);
+  if (type !== "bet" && type !== "raise") amount = undefined; // call, check, fold and all-in take the engine's amount, so a stale tray value cannot be refused
   const res = g.session.dispatch(type, amount);
   if (!res.ok) {
     announce(T("Cannot {action}: {reason}", { action: T(type), reason: res.error?.message ?? "" }), true);
@@ -494,7 +514,9 @@ export function act(type: string, amount?: number): void {
 /** The tray's button for a legal action (ui.js _renderTray): bet / raise take the stepper's amount. */
 export function commit(a: Legal): void {
   let amount = a.amount;
-  if ((a.type === "bet" || a.type === "raise") && app.raiseAmount != null) amount = app.raiseAmount;
+  if ((a.type === "bet" || a.type === "raise") && amount != null && app.raiseAmount != null) {
+    amount = Math.max(amount, Math.min(a.maxAmount ?? amount, app.raiseAmount));
+  }
   act(a.type, amount);
 }
 export function undo(): void {
@@ -525,7 +547,9 @@ export function hint(): void {
       const pick = Ai.chooseAction(snap, HUMAN_ID, "normal", rng);
       const call = legal.find((a) => a.type === "call");
       const check = legal.find((a) => a.type === "check");
-      if (pick && pick.type === "call" && call) text = () => T("Consider calling {n} to stay in the hand.", { n: call.amount ?? 0 });
+      const pot = snap.pots.reduce((s, x) => s + x.amount, 0);
+      if (pick && pick.type === "call" && call) text = () => T("Consider calling {n} to win about {pot}: you need roughly {pct}% to win it back.", { n: call.amount ?? 0, pot: pot + (call.amount ?? 0), pct: Math.round(100 * (call.amount ?? 0) / Math.max(1, pot + 2 * (call.amount ?? 0))) });
+      else if (pick && pick.type === "allin") text = () => T("A strong spot — pushing all in puts the most pressure on them.");
       else if (pick && (pick.type === "bet" || pick.type === "raise")) text = () => T("Your hand has some strength — a bet could build the pot.");
       else if (pick && pick.type === "fold") text = () => T("This hand looks weak for the price — folding is reasonable.");
       else if (check) text = () => T("No bet is live — checking costs nothing.");
@@ -711,7 +735,8 @@ export function resultsLbLine(): string | null {
 export function retry(): void {
   const g = app.game;
   if (!g) { show("modes"); return; }
-  if (g.mode === "practice") startPractice(g.options ?? {});
+  if (g.mode === "practice" && g.options?.tournament) startTournament(g.options.tournament as string);
+  else if (g.mode === "practice") startPractice(g.options ?? {});
   else if (g.mode === "journey" && g.stage) selectJourney(g.stage.id);
   else if (g.mode === "daily") selectDaily();
   else if (g.mode === "challenge" && g.challenge) selectChallenge(g.challenge.id);

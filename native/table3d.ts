@@ -51,7 +51,7 @@ export const FRAMING = {
   SHAKE_AMP: 0.018,
 };
 const TABLE = { R: 1.8, SCALE_X: 1.32, SCALE_Z: 0.88, FELT_Y: 0.0, RAIL_TOP: 0.12 };
-const SEAT = { COUNT: 6, RX: 3.05, RZ: 2.18, CARD_Z: 0.55, BET_Z: 1.15, STACK_X: 0.55 };
+const SEAT = { COUNT: 9, RX: 3.05, RZ: 2.18, CARD_Z: 0.55, BET_Z: 1.15, STACK_X: 0.55 };
 const CARD = { W: 0.34, H: 0.475, R: 0.045, FAN: 0.14, HOLE_GAP: 0.105, COMMUNITY_GAP: 0.40, COMMUNITY_Z: -0.30 };
 const CHIP = { R: 0.052, H: 0.016, MAX_VISUAL: 20, MAX_STACKS: 4, INSTANCE_CAP: 256 };
 const POT_POS = [0, TABLE.FELT_Y, 0.38] as const;
@@ -518,16 +518,23 @@ function labelTexture(text: string): CanvasTexture {
   labelCache.set(text, t);
   return t;
 }
+/** Hold'em uses slots 0 and 1 (cards 0, 1); a four-card hand uses all slots. */
+const OMAHA_CARD = [1, 2, 0, 3]; // slot -> card index in a four-card hand
 const seats: SeatRig[] = [];
 for (let i = 0; i < SEAT.COUNT; i++) {
   const root = new Group();
   scene.add(root);
-  const cards = [makeCard(), makeCard()];
+  // slots 0 and 1 are the Hold'em pair; Omaha's four cards fan out as slots 2, 0, 1, 3
+  const cards = [makeCard(), makeCard(), makeCard(), makeCard()];
   cards[0]!.pivot.position.set(-CARD.HOLE_GAP, 0.006, SEAT.CARD_Z);
   cards[0]!.pivot.rotation.y = CARD.FAN;
   cards[1]!.pivot.position.set(CARD.HOLE_GAP, 0.006, SEAT.CARD_Z + 0.01);
   cards[1]!.pivot.rotation.y = -CARD.FAN;
-  root.add(cards[0]!.pivot, cards[1]!.pivot);
+  cards[2]!.pivot.position.set(-3 * CARD.HOLE_GAP, 0.006, SEAT.CARD_Z - 0.01);
+  cards[2]!.pivot.rotation.y = 2 * CARD.FAN;
+  cards[3]!.pivot.position.set(3 * CARD.HOLE_GAP, 0.006, SEAT.CARD_Z + 0.02);
+  cards[3]!.pivot.rotation.y = -2 * CARD.FAN;
+  root.add(cards[0]!.pivot, cards[1]!.pivot, cards[2]!.pivot, cards[3]!.pivot);
   for (const slot of cards) { slot.homePos.copy(slot.pivot.position); slot.dealPos.copy(slot.pivot.position); }
   const nameSprite = new Sprite(new SpriteMaterial({ map: labelTexture(""), transparent: true, depthWrite: false }));
   nameSprite.scale.set(0.95, 0.27, 1);
@@ -541,7 +548,7 @@ for (let i = 0; i < SEAT.COUNT; i++) {
   });
 }
 function placeSeats(viewer: number, count: number): void {
-  const n = count >= 2 && count <= 4 ? count : SEAT.COUNT;
+  const n = count >= 2 && count <= 4 ? count : count <= 6 ? 6 : Math.min(count, SEAT.COUNT);
   for (let i = 0; i < SEAT.COUNT; i++) {
     const rel = i < n ? (((i - viewer) % n) + n) % n : i;
     const a = (rel / n) * PI * 2;
@@ -553,7 +560,7 @@ function placeSeats(viewer: number, count: number): void {
     seat.betWorld.set(0, 0, SEAT.BET_Z); seat.root.localToWorld(seat.betWorld);
     seat.ringWorld.set(0, 0.02, SEAT.CARD_Z); seat.root.localToWorld(seat.ringWorld);
     seat.perpWorld.set(1, 0, 0).applyQuaternion(seat.root.quaternion);
-    for (let c = 0; c < 2; c++) {
+    for (let c = 0; c < 4; c++) {
       v2.set(0, 0.35, 0);
       seat.root.worldToLocal(v2);
       seat.cards[c]!.dealPos.copy(v2);
@@ -1183,14 +1190,17 @@ export function showSnapshot(snap: Snapshot, viewer = 0): void {
     tweenSeatAmount(seat, "bet", bet, first ? 0 : dur);
     const inHand = !out && phase !== "init" && (p.status === "active" || p.status === "allin" || p.status === "folded");
     const revealed = inHand && Array.isArray(p.cards);
-    const newKey = !inHand ? "N" : revealed ? "F" + p.cards!.join(",") : "B";
+    const hole = snap.config?.variant === "omaha" ? 4 : 2;
+    const newKey = !inHand ? "N" : revealed ? "F" + p.cards!.join(",") : "B" + hole;
     const prevKey = seat.cardKey || "N";
     const folded = p.status === "folded";
     if (first || newKey !== prevKey) {
       const deal = !first && prevKey === "N" && newKey !== "N";
-      for (let c = 0; c < 2; c++) {
-        const slot = seat.cards[c]!;
-        const mode = !inHand ? "none" : revealed ? "face" : "back";
+      for (let k = 0; k < 4; k++) {
+        const slot = seat.cards[k]!;
+        const count = revealed ? p.cards!.length : hole;
+        const c = count === 4 ? OMAHA_CARD[k]! : k; // the card this slot shows (an Omaha hand fans out as slots 2, 0, 1, 3)
+        const mode = !inHand || c >= count ? "none" : revealed ? "face" : "back";
         slot.pivot.position.x = slot.homePos.x;
         slot.pivot.position.z = slot.homePos.z;
         lit(slot.face).color.set(0xffffff);

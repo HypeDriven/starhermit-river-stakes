@@ -197,6 +197,99 @@ test('4-bet cap: no raise (or all-in over) once 4 bets are in', () => {
   assert.equal(s.phase, 'flop');
 });
 
+test('no-limit accepts a custom total, exposes the stack cap and has no raise count cap', () => {
+  const cfg = mkConfig({ betting: 'no-limit', players: mkConfig().players.slice(0, 2) });
+  let s = advance(createGame(cfg)).state;
+  assert.deepEqual(legalActions(s, 'a').find((a) => a.type === 'raise'), { type: 'raise', amount: 100, maxAmount: 1000 });
+  for (const invalid of [99, 1001, 100.5]) assert.equal(applyCommand(s, cmd(s, 'a', 'raise', invalid)).error.code, 'BAD_AMOUNT');
+  for (const amount of [123, 196, 269, 342, 415]) s = apply(s, 'raise', amount).state;
+  assert.equal(s.minRaise, 73);
+  assert.equal(s.betsThisRound, 6);
+  assert.deepEqual(legalActions(s, 'b').find((a) => a.type === 'raise'), { type: 'raise', amount: 488, maxAmount: 1000 });
+  s = apply(s, 'call', 73).state;
+  assert.equal(s.phase, 'flop');
+  assert.equal(s.minRaise, 50);
+  s = apply(s, 'check').state;
+  s = apply(s, 'check').state;
+  assert.equal(s.phase, 'turn');
+  assert.deepEqual(legalActions(s, 'b').find((a) => a.type === 'bet'), { type: 'bet', amount: 50, maxAmount: 585 });
+  const raised = apply(s, 'bet', 101);
+  assert.equal(raised.events.find((e) => e.type === 'action').amount, 101);
+  assert.equal(raised.state.minRaise, 101);
+  assert.deepEqual(deserialize(serialize(raised.state)), raised.state);
+});
+
+test('pot-limit caps a raise at the pot after calling and rejects larger totals', () => {
+  const cfg = mkConfig({ betting: 'pot-limit', players: mkConfig().players.slice(0, 2) });
+  let s = advance(createGame(cfg)).state;
+  assert.equal(s.config.betting, 'pot-limit');
+  // Pot 75 (blinds 25+50), call 25 -> raise to at most 50 + 75 + 25 = 150.
+  assert.deepEqual(legalActions(s, 'a').find((a) => a.type === 'raise'), { type: 'raise', amount: 100, maxAmount: 150 });
+  assert.equal(legalActions(s, 'a').some((a) => a.type === 'allin'), false);
+  assert.equal(applyCommand(s, cmd(s, 'a', 'raise', 151)).error.code, 'BAD_AMOUNT');
+  s = apply(s, 'raise', 150).state;
+  // Pot 200, call 100 -> raise to at most 150 + 200 + 100 = 450.
+  assert.deepEqual(legalActions(s, 'b').find((a) => a.type === 'raise'), { type: 'raise', amount: 250, maxAmount: 450 });
+  s = apply(s, 'call').state;
+  assert.equal(s.phase, 'flop');
+  // Flop pot 300: first bet at most the pot.
+  assert.deepEqual(legalActions(s, 'b').find((a) => a.type === 'bet'), { type: 'bet', amount: 50, maxAmount: 300 });
+  assert.deepEqual(deserialize(serialize(s)), s);
+});
+
+test('pot-limit allows a short stack to shove when it fits under the cap', () => {
+  const players = [{ id: 'a', chips: 1000, ai: null }, { id: 'b', chips: 120, ai: null }];
+  let s = advance(createGame(mkConfig({ betting: 'pot-limit', players }))).state;
+  s = apply(s, 'raise', 150).state;
+  const acts = legalActions(s, 'b');
+  assert.deepEqual(acts.find((a) => a.type === 'allin'), { type: 'allin', amount: 120 });
+  assert.deepEqual(acts.find((a) => a.type === 'call'), { type: 'call', amount: 70 });
+  assert.equal(acts.some((a) => a.type === 'raise'), false);
+});
+
+test('no-limit accumulated short all-ins reopen only for players facing a full raise', () => {
+  const players = [1000, 150, 1000, 1000, 125, 1000].map((chips, i) => ({ id: String(i), chips, ai: null }));
+  let s = advance(createGame(mkConfig({ betting: 'no-limit', players })), '0').state;
+  // The opening raiser and the callers behind the first shove act at different prices.
+  s = apply(s, 'raise', 100).state;
+  s = apply(s, 'allin').state;
+  assert.equal(s.currentBet, 125);
+  assert.equal(s.minRaise, 50);
+  s = apply(s, 'call').state;
+  s = apply(s, 'call').state;
+  s = apply(s, 'allin').state;
+  assert.equal(s.currentBet, 150);
+  assert.equal(s.minRaise, 50);
+  s = apply(s, 'call').state;
+  assert.equal(s.players[s.currentActor].id, '3');
+  assert.equal(legalActions(s, '3').find((a) => a.type === 'raise').amount, 200);
+  s = apply(s, 'call').state;
+  assert.deepEqual(legalActions(s, '5'), [{ type: 'fold' }, { type: 'call', amount: 25 }]);
+});
+
+test('a short no-limit shove offers calls without reopening an earlier full bettor', () => {
+  const players = [1000, 125, 1000].map((chips, i) => ({ id: String(i), chips, ai: null }));
+  let s = advance(createGame(mkConfig({ betting: 'no-limit', players })), '0').state;
+  s = apply(s, 'raise', 110).state;
+  s = apply(s, 'allin').state;
+  assert.equal(s.minRaise, 60);
+  assert.equal(legalActions(s, '2').find((a) => a.type === 'raise').amount, 185);
+  s = apply(s, 'call').state;
+  assert.deepEqual(legalActions(s, '0'), [{ type: 'fold' }, { type: 'call', amount: 15 }]);
+});
+
+test('no-limit refunds uncalled chips before building pots and runs out an all-in table', () => {
+  const players = [1000, 250, 100].map((chips, i) => ({ id: String(i), chips, ai: null }));
+  let s = advance(createGame(mkConfig({ betting: 'no-limit', players })), '0').state;
+  s = apply(s, 'raise', 700).state;
+  s = apply(s, 'call').state;
+  s = apply(s, 'call').state;
+  assert.equal(s.phase, 'handEnd');
+  assert.equal(s.community.length, 5);
+  assert.deepEqual(s.pots.map((p) => p.amount), [300, 300]);
+  assert.equal(s.players.reduce((sum, p) => sum + p.chips, 0), 1350);
+});
+
 test('3-way all-in: side pots with exact chip math', () => {
   let s = createGame(mkConfig({
     seed: 7, smallBlind: 25, bigBlind: 50,
@@ -394,4 +487,163 @@ test('AI only picks legal actions and advances; games terminate', () => {
     assert.ok(r.ok);
     s = r.state;
   }
+});
+
+test('Win the Button: the sole winner of a hand deals the next one', () => {
+  for (const win of [false, true]) {
+    let s = createGame(mkConfig(win ? { winTheButton: true } : {}));
+    s = advance(s).state;
+    assert.equal(s.dealer, 0);
+    s = apply(s, 'fold').state; // dealer folds
+    s = apply(s, 'fold').state; // small blind folds; big blind (seat 2) wins
+    assert.deepEqual(s.winners, ['c']);
+    s = advance(s).state;
+    assert.equal(s.dealer, win ? 2 : 1);
+  }
+});
+
+test('nine-handed tables deal, bet side pots and finish; ten players are refused', () => {
+  const players = Array.from({ length: 9 }, (_, i) => ({ id: `p${i}`, name: `P${i}`, chips: 300 + i * 100, ai: 'normal' }));
+  let s = createGame(mkConfig({ seed: 7, maxHands: 6, players }));
+  const rng = new Rng(9, 'ai');
+  let guard = 0;
+  while (s.phase !== 'terminal') {
+    assert.ok(++guard < 20000, 'engine hung');
+    const pid = s.phase === 'init' || s.phase === 'handEnd' ? s.players.find((p) => p.status !== 'out').id : s.players[s.currentActor].id;
+    const r = applyCommand(s, chooseAction(s, pid, 'normal', rng));
+    assert.ok(r.ok, JSON.stringify(r.error));
+    s = r.state;
+    const total = s.players.reduce((n, p) => n + p.chips + p.totalBet, 0);
+    assert.equal(total, players.reduce((n, p) => n + p.chips, 0), 'chips are conserved');
+    if (s.deckPos) assert.ok(s.deckPos <= 52);
+  }
+  assert.throws(() => createGame(mkConfig({ players: [...players, { id: 'x', name: 'X', chips: 100, ai: null }] })), /2..9/);
+});
+
+test('pot-limit AI tables stay under the pot ceiling and finish', () => {
+  let s = createGame(mkConfig({ seed: 5, maxHands: 8, betting: 'pot-limit' }));
+  const rng = new Rng(3, 'ai');
+  let guard = 0;
+  while (s.phase !== 'terminal') {
+    assert.ok(++guard < 20000, 'engine hung');
+    const pid = s.phase === 'init' || s.phase === 'handEnd' ? s.players.find((p) => p.status !== 'out').id : s.players[s.currentActor].id;
+    for (const a of legalActions(s, pid)) {
+      if (a.maxAmount !== undefined) {
+        const p = s.players.find((q) => q.id === pid);
+        const toCall = Math.max(0, s.currentBet - p.bet);
+        const pot = s.players.reduce((n, q) => n + q.totalBet, 0);
+        assert.ok(a.maxAmount <= Math.max(s.currentBet + pot + toCall, p.bet + p.chips), 'ceiling');
+      }
+    }
+    const r = applyCommand(s, chooseAction(s, pid, 'hard', rng));
+    assert.ok(r.ok, JSON.stringify(r.error));
+    s = r.state;
+  }
+});
+
+test('bomb pots: everyone antes a big blind, two hole cards, and play starts on the flop', () => {
+  let s = createGame(mkConfig({ bombPot: true }));
+  s = advance(s).state;
+  assert.equal(s.phase, 'flop');
+  assert.equal(s.community.length, 3);
+  assert.equal(potTotal(s), 150);
+  assert.ok(s.players.every((p) => p.cards.length === 2 && p.chips === 950 && p.bet === 0));
+  assert.equal(s.currentActor, 1); // left of the dealer
+  assert.ok(legalActions(s, 'b').some((a) => a.type === 'check'));
+  // plays to a result without losing chips
+  const rng = new Rng(2, 'bomb');
+  let guard = 0;
+  while (s.phase !== 'handEnd' && s.phase !== 'terminal') {
+    assert.ok(++guard < 200);
+    const r = applyCommand(s, chooseAction(s, s.players[s.currentActor].id, 'normal', rng));
+    assert.ok(r.ok, JSON.stringify(r.error));
+    s = r.state;
+  }
+  assert.equal(s.players.reduce((n, p) => n + p.chips, 0), 3000);
+});
+
+test('push or fold: preflop offers only fold and all-in; later streets are normal', () => {
+  const cfg = mkConfig({ pushFold: true, betting: 'no-limit', players: [
+    { id: 'a', name: 'Ada', chips: 500, ai: 'normal' }, { id: 'b', name: 'Bo', chips: 500, ai: 'normal' },
+    { id: 'c', name: 'Cy', chips: 500, ai: 'normal' }] });
+  let s = advance(createGame(cfg)).state;
+  const first = s.players[s.currentActor].id;
+  assert.deepEqual(legalActions(s, first).map((a) => a.type), ['fold', 'allin']);
+  assert.equal(applyCommand(s, cmd(s, first, 'call')).ok, false);
+  assert.equal(applyCommand(s, cmd(s, first, 'raise', 100)).ok, false);
+  // AI tables finish and stay legal
+  const rng = new Rng(11, 'pf');
+  s = createGame({ ...cfg, maxHands: 12, seed: 8 });
+  let guard = 0;
+  while (s.phase !== 'terminal') {
+    assert.ok(++guard < 5000);
+    const pid = s.phase === 'init' || s.phase === 'handEnd' ? s.players.find((p) => p.status !== 'out').id : s.players[s.currentActor].id;
+    const c = chooseAction(s, pid, 'normal', rng);
+    const r = applyCommand(s, c);
+    assert.ok(r.ok, JSON.stringify([c, r.error]));
+    s = r.state;
+  }
+});
+
+test('sit & go: blinds rise on a schedule and play runs to one stack', () => {
+  const levels = [[10, 20], [20, 40], [40, 80], [80, 160]];
+  const players = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: id, chips: 400, ai: 'normal' }));
+  let s = createGame({ seed: 21, smallBlind: 10, bigBlind: 20, maxHands: null, players, blindLevels: levels, levelHands: 3, betting: 'no-limit' });
+  const rng = new Rng(4, 'sng');
+  const seen = new Set();
+  let guard = 0;
+  while (s.phase !== 'terminal') {
+    assert.ok(++guard < 20000, 'engine hung');
+    const pid = s.phase === 'init' || s.phase === 'handEnd' ? s.players.find((p) => p.status !== 'out').id : s.players[s.currentActor].id;
+    const r = applyCommand(s, chooseAction(s, pid, 'hard', rng));
+    assert.ok(r.ok, JSON.stringify(r.error));
+    s = r.state;
+    seen.add(`${s.config.smallBlind}/${s.config.bigBlind}`);
+  }
+  assert.ok(seen.size >= 2, 'blinds rose: ' + [...seen]);
+  assert.equal(s.terminal.reason, 'lastPlayerStanding');
+  assert.equal(s.players.reduce((n, p) => n + p.chips, 0), 1600);
+  assert.throws(() => createGame({ seed: 1, smallBlind: 10, bigBlind: 20, maxHands: null, players, blindLevels: [], levelHands: 3 }), /blindLevels/);
+});
+
+test('knockout bounties: the main-pot winner collects the eliminated bounty', () => {
+  const players = [{ id: 'a', name: 'a', chips: 1000, ai: null }, { id: 'b', name: 'b', chips: 100, ai: null }];
+  let total = 0, sawBounty = false;
+  for (let seed = 1; seed < 40 && !sawBounty; seed++) {
+    let s = createGame({ seed, smallBlind: 50, bigBlind: 100, maxHands: null, players, bounty: 200, betting: 'no-limit' });
+    s = advance(s).state; // blinds put b all-in
+    let guard = 0;
+    while (s.phase !== 'handEnd' && s.phase !== 'terminal' && ++guard < 50) {
+      const id = s.players[s.currentActor].id;
+      s = apply(s, legalActions(s, id).some((x) => x.type === 'call') ? 'call' : 'check').state;
+    }
+    if (s.players[1].chips === 0) {
+      const r = advance(s, 'a');
+      const e = r.events.find((ev) => ev.type === 'bounty');
+      assert.ok(e && e.playerId === 'a' && e.from === 'b' && e.amount === 200);
+      assert.equal(r.state.bounties.b, 0);
+      assert.equal(r.state.stats.a.bountyChips, 200);
+      sawBounty = true;
+    }
+  }
+  assert.ok(sawBounty, 'some seed busts b');
+  assert.throws(() => createGame({ seed: 1, smallBlind: 5, bigBlind: 10, maxHands: null, players, bounty: 0 }), /bounty/);
+});
+
+test('pot-limit Omaha: four hole cards, two-and-three showdown, AI tables finish', () => {
+  assert.throws(() => createGame(mkConfig({ variant: 'omaha' })), /pot-limit/);
+  let s = createGame(mkConfig({ variant: 'omaha', betting: 'pot-limit', seed: 17, maxHands: 10 }));
+  const rng = new Rng(6, 'plo');
+  let guard = 0, sawShowdown = false;
+  while (s.phase !== 'terminal') {
+    assert.ok(++guard < 20000, 'engine hung');
+    const pid = s.phase === 'init' || s.phase === 'handEnd' ? s.players.find((p) => p.status !== 'out').id : s.players[s.currentActor].id;
+    const r = applyCommand(s, chooseAction(s, pid, 'normal', rng));
+    assert.ok(r.ok, JSON.stringify(r.error));
+    s = r.state;
+    if (s.phase === 'preflop') assert.ok(s.players.filter((p) => p.cards).every((p) => p.cards.length === 4));
+    if (s.showdown) sawShowdown = sawShowdown || s.showdown.some((h) => h.evalResult && h.evalResult.chosen.length === 5);
+    assert.equal(s.players.reduce((n, p) => n + p.chips + p.totalBet, 0), 3000);
+  }
+  assert.ok(sawShowdown, 'a showdown happened');
 });

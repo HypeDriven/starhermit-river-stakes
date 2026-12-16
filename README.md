@@ -2,15 +2,15 @@
 
 **[▶ Play River Stakes on StarHermit](https://dashboard.starhermit.com/play/f824cd2f-0cd9-4508-a628-89827586e3c2)**
 
-A riverside card salon: fixed-limit Texas Hold'em played for pride, not money.
-A StarHermit engine script game (engine 1.24.0): a starhermit:scene salon under a
+A riverside card salon with fixed-limit Texas Hold'em and optional no-limit Practice, played with play chips.
+A StarHermit 1.62.0 engine script game with a starhermit:scene salon under a
 starhermit:ui interface, over a deterministic rules engine. Played natively by the
 StarHermit client and in browsers by the engine's web runtime.
 
 ## Run
 
 ```bash
-starhermit .            # the StarHermit runtime (STARHERMIT=~/sh/runtime/1.24.0/…/starhermit)
+starhermit .            # StarHermit 1.62.0
 npm run package         # after every change: the web loader index.html + starhermit-files.json
 ```
 
@@ -27,7 +27,7 @@ npm run css             # tools/ui-style.css → assets/ui-style.json
 - **Learn** — six interactive lessons; each teaches one rule and makes you perform it.
 - **Journey** — 40 authored stages up the river (every 5th is a mastery test), star ratings.
 - **Daily** — one shared seed per UTC day, identical deals for everyone.
-- **Practice** — selectable difficulty/seats, undo and hints allowed, unranked.
+- **Practice** — choose fixed-limit or no-limit, difficulty, seats, and assists. In no-limit, use the raise slider and the −/+ buttons to set a whole-chip amount between the legal minimum and your stack. Practice is unranked.
 - **Challenge** — constrained variants: move limits, speed targets, short stacks, no preflop folding.
 
 ## Controls

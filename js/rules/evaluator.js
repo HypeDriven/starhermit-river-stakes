@@ -88,6 +88,35 @@ export function evaluate(cards) {
 }
 
 /**
+ * Omaha: the best 5-card hand using exactly two of the four hole cards and exactly three community cards.
+ * @param {number[]} hole four cards
+ * @param {number[]} community 3..5 cards
+ */
+export function evaluateOmaha(hole, community) {
+  if (!Array.isArray(hole) || hole.length !== 4 || !Array.isArray(community) || community.length < 3 || community.length > 5) {
+    throw new Error('omaha needs 4 hole cards and 3..5 community cards');
+  }
+  const seen = new Set();
+  for (const c of [...hole, ...community]) {
+    if (!Number.isInteger(c) || c < 0 || c > 51 || seen.has(c)) throw new Error('bad card: ' + c);
+    seen.add(c);
+  }
+  let best = null;
+  let bestChosen = null;
+  for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++) {
+    for (let i = 0; i < community.length - 2; i++) for (let j = i + 1; j < community.length - 1; j++) for (let k = j + 1; k < community.length; k++) {
+      const combo = [hole[a], hole[b], community[i], community[j], community[k]];
+      const r = eval5(combo);
+      if (!best || r.category > best.category || (r.category === best.category && cmpTB(r.tiebreak, best.tiebreak) > 0)) {
+        best = r;
+        bestChosen = combo;
+      }
+    }
+  }
+  return { category: best.category, tiebreak: best.tiebreak, name: HAND_NAMES[best.category], chosen: bestChosen };
+}
+
+/**
  * Compare two eval results: category first, then tiebreak lexicographically.
  * @param {{category:number, tiebreak:number[]}} a
  * @param {{category:number, tiebreak:number[]}} b

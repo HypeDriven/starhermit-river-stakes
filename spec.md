@@ -1,16 +1,16 @@
 # River Stakes — Product and Game Specification
 
-**Document status:** running specification of the game as built: a StarHermit engine script game (TypeScript on the host API, engine 1.55.0, host API 1.55, engine.minor 39).
+**Document status:** running specification of the game as built on StarHermit 1.62.0 and host API 1.62.
 **Game index:** 86  
 **Genre:** Turn-based card strategy  
-**Players:** 1 player against 1–5 AI seats (2–6 seats)  
+**Players:** 1 player against 1–8 AI seats (2–9 seats)  
 **Targets:** the StarHermit client (native) and browsers (the engine's web runtime): desktop, phones and tablets, portrait and landscape  
 **Rendering:** a starhermit:scene riverside salon under a starhermit:ui interface (seats, cards, rails, tray and every screen are UI widgets; the 3D table, cards and chips are the visual hero behind them)
 
 ## 0. On the StarHermit engine
 
 ### Implementation
-- `starhermit.txt`: `launch=index.html` (the engine's web loader, written by `npm run package` with `starhermit-files.json`), `engine.entry=native/main.ts`, `engine.version=1.55.0`, `engine.minor=55`, `engine.capabilities=platform,storage,clipboard`, the `control.*` keys and `engine.gamepad.*` defaults below, `server=score-script.js`.
+- `starhermit.txt`: `launch=index.html` (the engine's web loader, written by `npm run package` with `starhermit-files.json`), `engine.entry=native/main.ts`, `engine.version=1.62.0`, `engine.minor=62`, `engine.capabilities=platform,storage,clipboard`, the `control.*` keys and `engine.gamepad.*` defaults below, `server=score-script.js`.
 - Pure game modules (shared with the node tests, unchanged from the browser build but where noted): `js/rules/` (fixed-limit Hold'em engine: immutable commands, legal actions, snapshots, hash chain; the AI; the evaluator; seeded streams; state clones are JSON copies), `js/session.js` (AI seats, undo, replay envelope; its timers and clock are injectable), `js/content.js` (five themes, six lessons, the 40-stage Journey, six Challenges, the Daily generator, goals, achievements), `js/merge.js`, `js/progress.js` (the save document and its merge, the old cloud slot, the game's options), `js/strings.js` + `js/lang.js` + `js/sh-i18n.js` (localization).
 - Engine client: `native/main.ts` (the screen flow, modes, actions, constraints, lessons, results, the fixed-step clock, lifecycle), `native/screens.ts` (title, modes, setup, Daily, Journey, Challenges, achievements, profile, How to play, Settings, results, the pause menu and its panels), `native/hud.ts` (the table's HUD, seats and cards, tray), `native/table3d.ts` (the salon), `native/audio.ts`, `native/platform.ts`, `native/style.ts` (tokens per theme, palette and contrast), `native/quality.ts`, `native/i18n.ts`, `native/game.ts` (types over the js modules).
 - Time is the runtime's fixed steps (60 Hz): the AI's 650 ms delays, the 1.8 s automatic deals, speed-challenge clocks, elapsed time and toasts run on a clock advanced 1/60 s per step, so slow frames never change a table and play scripts replay exactly. Practice tables are seeded from the platform clock and a counter.
@@ -22,7 +22,7 @@
 
 ### Screens and layouts
 - Title (Play, Daily challenge, Journey, Profile, Settings, How to play, Invite a friend when signed in, Sign in with StarHermit for guests) → Choose your table (Learn, Journey, Daily, Practice, Challenge cards) → Set up (rules summary, ranked note, difficulty and seats for Practice, assists; Learn lists the six lessons) → Journey grid / Challenges / Daily (date, seed, par, goals, the board's standings when signed in) / the table ⇄ Pause (Resume, Settings, How to play, Leave table with a confirmation) → Results (headline, breakdown, stars and goals, achievements, par comparison, the leaderboard line, the recommendation; Retry, Next, Back to title). Profile (table name for guests or the account name, save status, lifetime stats, achievements).
-- The table: the turn banner and Pause on top; the left rail (objective, progress, the shortcut bar), the right rail (hand and street, pot, current bet, to call, the last six feed lines); seat panels ringed round the table zone (the viewer at the bottom, the next seat on the viewer's left; dealer, folded, all-in and out badges; chips; the cards; the last action; the acting seat glows); the pot line and community cards in the centre; one toast line; the tray (the hint, the raise stepper — fixed limit makes the legal amount the only one, so it is shown disabled — the legal actions, Undo, Hint; mirrored for the left-handed tray).
+- The table has a turn banner and Pause on top, an objective and progress rail with shortcuts, and a status rail with hand, street, pot, current bet, amount to call, and the last six feed lines. The viewer sits at the bottom, beside the next seat on the left. Seat panels show cards, chips, badges, and last actions. The acting seat glows. The pot and community cards sit in the centre. Above the action tray sits a toast line. The tray includes the hint, wager sizing, legal actions, Undo, and Hint. In fixed-limit the tray shows the prescribed amount. Left-handed mode mirrors the tray.
 - Layouts by the window's logical size: wide (≥ 1024 px: both rails), compact (640–1023 px: Objective and Table info drawers), phone (< 640 px: a compact top bar, the tray as a thumb-zone sheet with buttons sharing each row), short landscape (≤ 520 px tall: the status rail inline at the right, the Objective drawer). The runtime's UI scale replaces ui-scale.js on large screens.
 
 ### Settings
@@ -88,7 +88,7 @@ The repeated loop is: **post forced stakes, receive private cards, choose bettin
 
 ### Scoring and victory
 
-Use play-only chips, fixed limits, responsible session reminders, and no cash-out or purchase of advantage. Results show a component breakdown rather than one unexplained total. Store integers for score and simulation units; format values only in presentation. Ties use, in order: primary objective completion, fewer invalid actions, lower authoritative elapsed time, then stable session identifier.
+Use play-only chips, responsible session reminders, and no cash-out or purchase of advantage. Ranked games use fixed-limit rules. Results show a component breakdown. Store integers for score and simulation units and format values only in presentation. Ties use primary objective completion, fewer invalid actions, lower authoritative elapsed time, then stable session identifier, in that order.
 
 ### Modes
 
@@ -266,9 +266,9 @@ The string tables include complete regional variants for `fr-BE`, `de-BE`, `en-S
 
 <!-- regional-localization:end -->
 
-## Engine 1.55.0
+## Engine 1.62.0
 
-Browser play uses the WebGPU-only StarHermit 1.55.0 web runtime. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
+Browser play uses the StarHermit 1.62.0 web runtime. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
 
 The help screen replays through retained native UI while its contents, options, layout and key bindings are unchanged.
 
@@ -280,4 +280,52 @@ Higher graphics tiers use native per-object motion blur for moving pieces and ef
 
 On engine 1.53.0 and later, browser play through WebGL 2 compiles a frame's shader programs together and holds that frame until they are linked, blends skinned meshes in one pass, reuses the window pass's depth, and uses a hardware WebGL 2 context when WebGPU's adapter is software.
 
-On engine 1.55.0 (host API minor 55), slow devices get the engine's resolution and quality budget at the lowest graphics levels.
+Host API 62 enables Auto and Custom graphics through the runtime's Options. Auto can use the device recommendation. Custom lets players lower individual effects, and the renderer keeps the scene's authored tier budgets.
+
+## No-limit Practice
+
+Practice defaults to fixed-limit and can opt into no-limit. Enter a whole-chip total from the current minimum to the seat's stack with the raise slider and single-chip buttons. The big blind sets the opening minimum on each street. Later increases must cover the largest full bet or raise of that street. Short all-ins reopen betting only for seats now facing a full increase. Uncalled chips return before awards. Existing fixed-limit tables retain their original rule and replay state shapes.
+
+### Eight- and nine-handed tables
+
+Practice seats 2–9 players (Heads-up, then 3 to 9 seats). Extra AI seats use the same betting order, blinds, side pots and elimination as every table; the engine accepts 2–9 players and deals from one 52-card deck. The 3D table seats up to nine chairs (five and six seats keep the six-chair layout), and the HUD places seven to nine seat panels on an even ring with the viewer first and the next seat on the viewer's left. Authored Journey and Challenge tables stay at 2–6 seats; hosted rooms stay at six.
+
+### Bomb pots and Push or fold
+
+Practice setup has a Bomb pots toggle (`config.bombPot`): every hand, each seat with chips antes one big blind, receives two hole cards, and play begins on the flop with three community cards and no blinds; the first seat left of the button acts, and the button still moves each hand. The feed logs each ante.
+
+Push or fold (`config.pushFold`) starts every seat on 10 big blinds. Before the flop the only legal actions are fold and all-in (`legalActions` offers nothing else, and the engine rejects call, check, bet and raise); later streets use the table's normal betting. Both toggles are unranked-table options, are kept by Retry, are named in the objective, and are part of the replay config.
+
+### Starting-hand chart
+
+How to play (from the title and from the pause menu) has a Starting hands panel: a seat picker (Early, Middle, Late, Small blind) and the 169 two-card holdings (`js/chart.js`). Each holding is scored with the Chen formula and opens when its score reaches the seat's cut-off (9, 8, 6 and 7), so a later seat's range contains an earlier seat's. Wide panels draw a 13 × 13 grid (pairs on the diagonal, suited above, offsuit below, opens highlighted); narrow ones list pairs, suited and offsuit holdings as text. Opened from a table, the panel names the player's current hand and says whether to open or fold it from the chosen seat. It is a study aid; it never changes play or scores.
+
+### Sit & go and knockout bounties
+
+Practice setup has a Sit & go toggle: the table starts when the player takes their seat (the seats fill with AI opponents, 2–9 seats), every seat has 500 chips, the blinds rise every five hands through eleven levels (5/10 up to 600/1,200; `config.blindLevels`, `config.levelHands`), and play continues until one stack remains (no hand cap). The status rail shows the current blinds and the hand after which they rise, and the feed announces each level.
+
+Knockout bounties (`config.bounty`) post a 100-chip bounty on every seat (shown as a ★ badge on the seat). When a seat is eliminated, the winners of the last hand's main pot split that seat's bounty, which is added to their stacks and logged; the engine records it in `stats[id].bountyChips`. Both toggles are unranked options, are kept by Retry, are named in the objective, and are part of the replay config.
+
+### Scheduled tournaments
+
+The Modes screen has a Tournaments button. The Tournaments screen lists three recurring play-money events (`js/tournaments.js`): Hot turbo (every 15 minutes, 6 seats, blinds rise every 3 hands), Knockout hour (every hour at :30, 9 seats, bounties, blinds rise every 5 hands) and Daily major (18:00 UTC, 9 seats, blinds rise every 5 hands). Each card shows the clock: the countdown to the next start, or while registration is open (from the start until five minutes after it) the time left and a Join button. Joining plays a Sit & go table on the event's deal: the seed comes from the event and its start time, so everyone who joins the same event gets the same cards and field, and Retry rejoins the event that is open (or returns to the list). Results are unranked. The field of an event is the one table of its seats; there are no hidden extra tables.
+
+### Pot-limit Omaha
+
+Practice setup has a Pot-limit Omaha toggle (exclusive with the No-limit and Pot-limit toggles; unranked tables only): `config.variant: 'omaha'` with `config.betting: 'pot-limit'` (the engine refuses Omaha under any other betting). Every seat is dealt four hole cards and a showdown hand is the best five-card hand made from exactly two hole cards and exactly three community cards (`evaluateOmaha`). The AI rates Omaha hands by the best three pairs of its hole cards before the flop and by hand category after, on an Omaha-scaled table. The 3D table fans four cards per seat and the HUD seat panels show four cards (face-down for opponents); the setup screen explains the rule, the objective names the game, and Retry keeps it.
+
+### The Practice setup screen
+
+To keep Take your seat on screen, Practice setup shows a Game format select (Fixed-limit, No-limit, Pot-limit, Pot-limit Omaha Texas Hold'em / Omaha) and a More table rules toggle that reveals Win the Button, Bomb pots, Push or fold, Sit & go and Knockout bounties, then Difficulty, Seats, and the Assists group. The toggles listed in the sections below are in that group.
+
+### Heads-up
+
+The Practice seat picker names the two-seat table Heads-up (2 seats). Heads-up uses the engine's heads-up positions: the dealer posts the small blind and acts first before the flop, the other seat posts the big blind and acts first on every later street, and the button alternates each hand.
+
+### Win the Button
+
+Practice setup has a Win the Button toggle (under More table rules) (unranked tables only). With it on, `config.winTheButton` is true: when exactly one seat wins a hand (uncontested or a single showdown winner) and still has chips, that seat deals the next hand; split pots and eliminated winners move the button one seat as usual. The table objective names the rule and Retry keeps it. The rule is part of the replay config.
+
+### Pot-limit
+
+`config.betting: 'pot-limit'` uses the no-limit rules with a ceiling: a bet or raise total may not exceed the current bet plus the pot after the actor calls. An all-in above that ceiling is not offered; a short all-in at or below the current bet still is. Practice setup offers a Pot-limit Texas Hold’em toggle beside No-limit (the two are exclusive; unranked tables only). The raise slider and chip buttons use the same range, topped at the pot ceiling, the objective names the format, and Retry keeps it.

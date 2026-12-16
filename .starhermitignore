@@ -3,11 +3,13 @@
 tests/
 tools/
 docs/
+out/
 server.js
 spec.md
 README.md
 knownissues.md
 LICENSE.md
+todo.md
 coverart.png
 sfx/manifest.json
 sfx/manifest.md

@@ -70,6 +70,7 @@ for (const v of views) {
   await page.goto(url, { waitUntil: 'load', timeout: 120000 });
   const started = await page.waitForFunction(() => ['running', 'error'].includes(document.documentElement.dataset.starhermit), null, { timeout: 90000 }).then(() => true, () => false);
   await page.waitForTimeout(4000);
+  await page.getByRole('button').first().waitFor({ timeout: 90000 }).catch(() => undefined); // the first interface frame is slow on software graphics
   const shot = async (name) => { if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: join(shots, `${v.name}-${name}.png`) }); } };
   const find = (name) => page.getByRole('button', { name, exact: true }).or(page.getByRole('checkbox', { name, exact: true })).or(page.getByText(name, { exact: true })).first();
   /** A tap / click at window coordinates (CSS px). */
@@ -84,7 +85,7 @@ for (const v of views) {
   /** A press on a widget (or a table target): the mouse on the desktop, a finger on the phones. */
   const press = async (name) => {
     const el = find(name);
-    await el.waitFor({ timeout: 15000 });
+    await el.waitFor({ timeout: 45000 }).catch((e) => { throw new Error(`press ${name}: ${String(e.message).split('\n')[0]}`); });
     const b = await el.boundingBox();
     const x = b.x + b.width / 2, y = b.y + b.height / 2;
     if (cdp) {
@@ -98,8 +99,9 @@ for (const v of views) {
   const results = async () => { await page.getByText('Breakdown', { exact: true }).first().waitFor({ timeout: 5000 }); await page.waitForTimeout(600); };
   const seated = async () => { await find('Table status').or(page.getByRole('button', { name: 'Objective', exact: true })).first().waitFor({ timeout: 60000 }); await page.waitForTimeout(1500); };
   /** Plays the table to its results: skip ahead (S), then check, call or deal from the tray (by key or by touch). */
-  const playOut = async (how, maxSteps = 600) => {
+  const playOut = async (how, maxSteps = 1200) => {
     for (let i = 0; i < maxSteps; i++) {
+      if (i === 150 || i === 400) console.log(`  ${how} step ${i}:`, JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('[role=button]')].map((e) => { const r = e.getBoundingClientRect(); return `${e.getAttribute('aria-label') || e.textContent}@${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)}x${Math.round(r.height)}`; }))), (await page.locator('body').innerText()).slice(-300).replace(/\s+/g, ' '));
       if (await page.getByText('Breakdown', { exact: true }).count()) return;
       await page.keyboard.press('KeyS');
       await page.waitForTimeout(150);
@@ -123,7 +125,7 @@ for (const v of views) {
       await seated();
       await shot('table');
       await page.keyboard.press('Escape');
-      await find('Resume').waitFor({ timeout: 15000 });
+      await find('Resume').waitFor({ timeout: 60000 });
       await page.waitForTimeout(500);
       await shot('pause');
       await press('Resume');
@@ -158,7 +160,7 @@ for (const v of views) {
       await shot('daily-results');
     }
     reached = true;
-  } catch (e) { problems.push(`play: ${String(e.message || e).split('\n')[0]}`); await shot('failed'); }
+  } catch (e) { problems.push(`play: ${String(e.message || e).split('\n')[0]} @ ${String(e.stack || '').split('\n').find((l) => l.includes('browser-play')) || '?'}`); await shot('failed'); }
   const state = await page.evaluate(() => document.documentElement.dataset.starhermit ?? '');
   const ok = started && state === 'running' && problems.length === 0 && reached;
   failed ||= !ok;

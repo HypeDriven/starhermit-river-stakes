@@ -30,11 +30,13 @@ import { N, S, T, chips } from "./i18n.ts";
 import * as platform from "./platform.ts";
 import {
   app, bestHandName, closeModal, commitSetup, fresh, invite, later, leaveToTitle, nextStage, openModal, play,
-  profileName, profileSave, resultsLbLine, retry, selectChallenge, selectDaily, selectJourney, setTheme, setupMode, show, signIn,
+  profileName, profileSave, startTournament, TOURNEY_NAMES, resultsLbLine, retry, selectChallenge, selectDaily, selectJourney, setTheme, setupMode, show, signIn,
   themeUnlocked, todaysDaily, type Mode, type Screen,
 } from "./main.ts";
 import { button, buttonWidth, card, drawHud, flow, kbdRow, keyRows, lastSize, layoutNow, para, textWidth, type Btn, type Layout } from "./hud.ts";
 import { token } from "./style.ts";
+import { TOURNAMENTS, eventState, clockText } from "../js/tournaments.js";
+import { CHART_SEATS, chartGrid, chartLists, codeOfCards, opens } from "../js/chart.js";
 
 // ------------------------------------------------------------------ the frame
 function drawScreensImmediate(): void {
@@ -71,6 +73,7 @@ function buildPage(s: Screen, w: number, L: Layout): void {
     case "modes": modesScreen(w); break;
     case "setup": setupScreen(w); break;
     case "daily": dailyScreen(w); break;
+    case "tournaments": tournamentsScreen(w); break;
     case "journey": journeyScreen(w); break;
     case "challenges": challengesScreen(w); break;
     case "achievements": achievementsScreen(w); break;
@@ -137,7 +140,6 @@ function titleScreen(L: Layout): void {
     ui.column("title-card", () => {
       para(T("Pull up a chair by the river."), iw, "title-kicker", "title-kicker");
       ui.style(__l10nStyle("title-logo"), __l10nStyle({ text: { size: logoSize } })).id("title-logo").label("River Stakes");
-      ui.style(__l10nStyle("title-tag"), __l10nStyle({ width: iw })).id("title-tag-box").paragraph(T("A riverside card salon. Fixed-limit Hold’em, played for pride alone."), iw);
       button({ id: "btn-play", text: T("Play"), style: "btn-xl", act: () => show("modes", "mode-learn") });
       flow("title-secondary", [
         { id: "btn-daily", text: T("Daily challenge"), act: () => show("daily", "btn-daily-play") },
@@ -167,14 +169,14 @@ const MODE_META: Record<Mode, { name: string; rules: string; duration: string; p
 function modesScreen(w: number): void {
   backBar("title");
   para(T("Choose your table"), w, "h1", "modes-h");
-  para(T("Every mode uses fixed-limit betting: bets and raises are set amounts, so the math stays readable."), Math.min(w, 672), "dim", "modes-intro");
   grid("mode-grid", MODE_ORDER.length, w, 272, 16, (i, cw) => {
     const id = MODE_ORDER[i]!, m = MODE_META[id];
     ui.column(`mode-${id}-card`, () => {
       const iw = cw - 40;
+      const tight = w < 520; // phones: name and Play only, so every mode (and Tournaments) fits on screen
       para(T(m.name), iw, "h3", `mode-${id}-name`);
-      para(T(m.rules), iw, "mode-rules", `mode-${id}-rules`);
-      ui.row(`mode-${id}-meta`, () => {
+      if (!tight) para(T(m.rules), iw, "mode-rules", `mode-${id}-rules`);
+      if (!tight) ui.row(`mode-${id}-meta`, () => {
         ui.style(__l10nStyle("mode-meta")).label(`⏱ ${T(m.duration)}`);
         ui.style(__l10nStyle("mode-meta")).label(`⚔ ${T(m.players)}`);
         badge(`mode-${id}-badge`, m.ranked ? T("Ranked") : T("Unranked"), m.ranked ? "badge-ranked" : "badge");
@@ -183,8 +185,25 @@ function modesScreen(w: number): void {
       button({ id: `mode-${id}`, text: T("Play"), name: `${T("Play")} ${T(m.name)}`, style: "btn-primary", act: () => setupMode(id), content: () => ui.label(T("Play")) });
     }, { style: "mode-card", width: cw, spacing: 6 });
   });
+  button({ id: "btn-tournaments", text: T("Tournaments"), style: "btn-primary", act: () => show("tournaments", "btn-tourney-turbo") });
 }
 const DIFFS = ["easy", "normal", "hard"];
+function tournamentsScreen(w: number): void {
+  backBar("modes");
+  para(T("Tournaments"), w, "h1", "tourney-h");
+  const pw = Math.min(w, 712);
+  para(T("Play-money events start on the UTC clock. Everyone who joins an event plays the same deal, the blinds rise on a schedule, and play runs to one stack. Registration stays open for five minutes after the start."), pw, "dim", "tourney-intro");
+  const now = platform.nowMs();
+  for (const ev of TOURNAMENTS) {
+    const st = eventState(ev, now);
+    panel(`tourney-${ev.id}`, pw, (iw) => {
+      para(T(TOURNEY_NAMES[ev.id]!), iw, "h2", `tourney-${ev.id}-name`);
+      para(T("{n} seats · blinds rise every {h} hands", { n: ev.seats, h: ev.levelHands }) + (ev.bounty ? ` · ${T("Knockout bounties")}` : ""), iw, "text", `tourney-${ev.id}-rules`);
+      para(st.open ? T("Registration open — closes in {time}", { time: clockText(st.closesInMs) }) : T("Starts in {time}", { time: clockText(st.startsInMs) }), iw, st.open ? "strong" : "dim", `tourney-${ev.id}-clock`);
+      if (st.open) button({ id: `btn-tourney-${ev.id}`, text: T("Join"), name: `${T("Join")} ${T(TOURNEY_NAMES[ev.id]!)}`, style: "btn-primary", act: () => startTournament(ev.id) });
+    });
+  }
+}
 function setupScreen(w: number): void {
   const o = app.setup;
   if (!o) return;
@@ -202,10 +221,24 @@ function setupScreen(w: number): void {
     }
     const fixed = o.mode !== "practice";
     para(T("Set up: {mode}", { mode: T(m.name) }), iw, "h2", "setup-h2");
-    para(T("Fixed-limit Texas Hold’em. Bets are the big blind before the turn, double after. Maximum one bet and three raises per round."), iw, "text", "setup-rules");
+    if (!o.noLimit && !o.potLimit && !o.omaha) para(T("Fixed-limit Texas Hold’em. Bets are the big blind before the turn, double after. Maximum one bet and three raises per round."), iw, "text", "setup-rules");
     badge("setup-ranked", m.ranked ? T("This result is ranked.") : T("This result is not ranked."), m.ranked ? "badge-ranked" : "badge");
+    if (!fixed) {
+      const FORMATS = [N("Fixed-limit Texas Hold’em"), N("No-limit Texas Hold’em"), N("Pot-limit Texas Hold’em"), N("Pot-limit Omaha")];
+      const fi = o.omaha ? 3 : o.potLimit ? 2 : o.noLimit ? 1 : 0;
+      selectField("setup-format", T("Game format"), fi, FORMATS.map((f) => T(f)), iw, (i) => { o.noLimit = i === 1; o.potLimit = i === 2; o.omaha = i === 3; });
+      if (o.omaha) para(T("Pot-limit Omaha: every seat gets four hole cards and must use exactly two of them with exactly three community cards. Bets and raises are capped at the pot."), iw, "text", "setup-omaha-rules");
+      toggleRow("setup-more", T("More table rules"), !!app.setupMore, iw, (v) => { app.setupMore = v; });
+      if (app.setupMore) {
+        toggleRow("setup-win-button", T("Win the Button"), !!o.winButton, iw, (v) => { o.winButton = v; });
+        toggleRow("setup-bomb-pot", T("Bomb pots"), !!o.bombPot, iw, (v) => { o.bombPot = v; });
+        toggleRow("setup-push-fold", T("Push or fold"), !!o.pushFold, iw, (v) => { o.pushFold = v; });
+        toggleRow("setup-sit-go", T("Sit & go"), !!o.sitGo, iw, (v) => { o.sitGo = v; });
+        toggleRow("setup-bounty", T("Knockout bounties"), !!o.bounty, iw, (v) => { o.bounty = v; });
+      }
+    }
     selectField("setup-difficulty", T("Difficulty"), DIFFS.indexOf(o.difficulty), [T("Gentle"), T("Regular"), T("Sharp")], iw, (i) => { o.difficulty = DIFFS[i]!; }, fixed);
-    selectField("setup-seats", T("Seats at the table"), o.players - 2, [2, 3, 4, 5, 6].map((n) => T("{n} seats", { n })), iw, (i) => { o.players = i + 2; }, fixed);
+    selectField("setup-seats", T("Seats at the table"), o.players - 2, [2, 3, 4, 5, 6, 7, 8, 9].map((n) => (n === 2 ? T("Heads-up (2 seats)") : T("{n} seats", { n }))), iw, (i) => { o.players = i + 2; }, fixed);
     ui.column("assists", () => {
       para(T("Assists"), iw - 34, "text", "assists-h");
       toggleRow("setup-hints", T("Hints available"), o.hints, iw - 34, (v) => { o.hints = v; });
@@ -404,12 +437,37 @@ function helpPanel(w: number, inModal: boolean): void {
       else ui.column(`rank-${i}`, build, { spacing: 4, width: iw });
     });
   });
+  panel("rule-chart", cw, (iw) => chartPanel(iw));
   panel("rule-controls", cw, (iw) => {
     para(T("Controls"), iw, "h2", "rule-controls-h");
     para(T("Every action is a button on screen; the keys below are shortcuts."), iw, "text", "rule-controls-p");
     keyRows().forEach((r, i) => kbdRow(`help-key-${i}`, r.label, r.desc, iw, "text"));
     para(T("Gamepads: the D-pad or left stick moves between buttons and South presses; the shoulder and face buttons take the actions. Rebind keys and pads in the StarHermit Options."), iw, "dim", "rule-pads");
   });
+}
+
+// The starting-hand chart: a seat picker, then a 13 x 13 grid (wide panels) or three lists (narrow ones).
+const CHART_SEAT_NAMES = [N("Early seats"), N("Middle seats"), N("Late seats"), N("Small blind")];
+function chartPanel(iw: number): void {
+  para(T("Starting hands"), iw, "h2", "rule-chart-h");
+  para(T("A study guide for the first decision: the holdings worth opening from each seat. Highlighted holdings are opens, the rest are folds. Pairs sit on the diagonal, suited hands above it and offsuit hands below."), iw, "text", "rule-chart-p");
+  selectField("chart-seat", T("Seat to study"), app.chartSeat, CHART_SEAT_NAMES.map((n) => T(n)), iw, (i) => { app.chartSeat = i; });
+  const seat = CHART_SEATS[app.chartSeat]!.id as string;
+  const me = app.hud?.snap.players.find((p) => p.id === "you")?.cards;
+  const mine = me && me.length === 2 ? codeOfCards(me[0]!, me[1]!) : null;
+  if (mine) para(T(opens(mine, seat) ? "Your hand is {hand}: open it from here." : "Your hand is {hand}: fold it from here.", { hand: mine }), iw, "strong", "chart-mine");
+  if (iw >= 13 * 34) {
+    const cwid = Math.floor((iw - 12 * 2) / 13);
+    chartGrid(seat).forEach((row, i) => ui.row(`chart-row-${i}`, () => row.forEach((c, j) => {
+      const kind = c.code === mine ? "badge-mastery" : c.open ? "badge-ok" : "badge";
+      ui.row(`chart-${i}-${j}`, () => ui.style(__l10nStyle(kind === "badge" ? "badge-text" : `${kind}-text`)).label(c.code), { style: kind, width: cwid });
+    }), { spacing: 2 }));
+  } else {
+    const lists = chartLists(seat);
+    para(T("Pairs"), iw, "strong", "chart-pairs-h"); para(lists.pairs.join(" "), iw, "text", "chart-pairs");
+    para(T("Suited"), iw, "strong", "chart-suited-h"); para(lists.suited.join(" "), iw, "text", "chart-suited");
+    para(T("Offsuit"), iw, "strong", "chart-off-h"); para(lists.offsuit.join(" "), iw, "text", "chart-off");
+  }
 }
 
 // ------------------------------------------------------------------ Settings (ui.js _buildSettingsPanel, less what the runtime owns)

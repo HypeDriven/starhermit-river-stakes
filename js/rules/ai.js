@@ -3,6 +3,7 @@
 import { legalActions, potTotal } from './engine.js';
 import { evaluate } from './evaluator.js';
 import { rankOf, suitOf } from './cards.js';
+import { evaluateOmaha } from './evaluator.js';
 
 /** Category -> rough strength in [0,1] (plus small kicker nudge). */
 const CATEGORY_STRENGTH = [0.08, 0.3, 0.5, 0.62, 0.7, 0.76, 0.86, 0.95, 1];
@@ -33,7 +34,21 @@ function postflopStrength(state, me) {
   return Math.min(1, base + kicker);
 }
 
+/** Omaha: the average of the best three two-card pairs preflop; the hand category after the flop. */
+const OMAHA_STRENGTH = [0.04, 0.16, 0.34, 0.5, 0.64, 0.74, 0.86, 0.95, 1];
+function omahaStrength(state, me) {
+  if (state.community.length === 0) {
+    const s = [];
+    for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++) s.push(preflopStrength(me.cards[a], me.cards[b]));
+    s.sort((x, y) => y - x);
+    return Math.min(1, ((s[0] + s[1] + s[2]) / 3) * 0.8);
+  }
+  const ev = evaluateOmaha(me.cards, state.community);
+  return Math.min(1, OMAHA_STRENGTH[ev.category] + ((ev.tiebreak[0] || 2) / 14) * 0.05);
+}
+
 function handStrength(state, me) {
+  if (state.config.variant === 'omaha') return omahaStrength(state, me);
   if (state.community.length === 0) return preflopStrength(me.cards[0], me.cards[1]);
   return postflopStrength(state, me);
 }
@@ -70,6 +85,11 @@ export function chooseAction(state, playerId, difficulty, rng) {
     return cmd(a);
   };
   const aggression = () => find('raise') || find('bet') || find('allin');
+  const sized = (a, fraction) => {
+    if (a.maxAmount === undefined) return cmd(a);
+    const target = state.currentBet + Math.round((potTotal(state) + state.toCall) * fraction);
+    return cmd({ ...a, amount: Math.min(a.maxAmount, Math.max(a.amount, target)) });
+  };
 
   if (difficulty === 'easy') {
     // random-leaning calling station
@@ -92,7 +112,7 @@ export function chooseAction(state, playerId, difficulty, rng) {
     // pure hand-strength heuristic
     if (strength >= 0.7) {
       const agg = aggression();
-      if (agg) return cmd(agg);
+      if (agg) return sized(agg, 0.5);
       return fallback();
     }
     if (strength >= 0.35) return fallback(); // call/check medium hands
@@ -108,7 +128,7 @@ export function chooseAction(state, playerId, difficulty, rng) {
   const edge = strength - price + pos * 0.06;
   if (strength >= 0.68 && edge > 0.25) {
     const agg = aggression();
-    if (agg) return cmd(agg);
+    if (agg) return sized(agg, strength >= 0.9 ? 0.85 : 0.65);
     return fallback();
   }
   if (edge >= 0.02) return fallback(); // priced in: call/check
