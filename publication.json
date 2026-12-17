@@ -12,7 +12,7 @@
     "metadataSource": "starhermit.txt",
     "createdAt": "2026-09-01T07:01:06.57155+00:00",
     "coverArtSource": "manifest",
-    "coverArtUpdatedAt": "2026-12-16T17:52:31.692406+00:00",
+    "coverArtUpdatedAt": "2026-12-17T17:22:20.379181+00:00",
     "submittedByUserId": "2712e04e-461b-4d23-81ae-e40b429128a8",
     "submittedByUsername": "starhermit",
     "hosting": {
@@ -22,9 +22,9 @@
       "pinnedCommitSha": null,
       "deployedCommitSha": null,
       "deployError": null,
-      "deployedAt": "2026-12-16T17:52:31.67861+00:00",
+      "deployedAt": "2026-12-17T17:22:20.365385+00:00",
       "externalLaunchUrl": null,
-      "engineVersion": "1.62.0",
+      "engineVersion": "1.71.0",
       "deployWarning": null
     },
     "description": "Bet through community-card rounds, bluff opponents, and build the best five-card poker hand to win chips.",
@@ -36,10 +36,10 @@
     "links": [],
     "isDisabled": false
   },
-  "publishedAt": "2026-12-16T17:52:31.854Z",
-  "sourceCommit": "e6846772da1f7a268d778cb017d975febb61d179",
-  "bytesReceived": 2342352,
-  "archiveSha256": "2b449fa088c4e3b574ee35ae1ce50959944a3d3b5d6687a3caf1a1797a8d3df9",
+  "publishedAt": "2026-12-17T17:22:20.781Z",
+  "sourceCommit": "ae600d205932fafb68255d2b62cc03994719a9b0",
+  "bytesReceived": 2342257,
+  "archiveSha256": "8ea1042db87c098d287337093a8a7369916d4d7afbacd7412fbda8b8dac779fc",
   "indexSha256": "a513109ffc568f703717dc5c7c24aa5a3d351762444b9fba175d1d8af95c2a85",
   "result": {
     "staged": false,
@@ -48,10 +48,10 @@
     "clientPublished": true,
     "serverImageLoaded": false,
     "imageDigest": null,
-    "bytesReceived": 2342352,
+    "bytesReceived": 2342257,
     "mode": "replace",
     "filesRemoved": 0,
-    "engineVersion": "1.62.0",
+    "engineVersion": "1.71.0",
     "deployWarning": null
   },
   "liveVerification": {
